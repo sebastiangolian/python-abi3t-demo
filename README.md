@@ -2,6 +2,11 @@
 
 A small, self-contained example of a native C extension targeting CPython's `abi3t` Stable ABI (PEP 803), using the PEP 793 module export hook. It demonstrates a combined `abi3.abi3t` wheel for GIL-enabled and free-threaded CPython 3.15+.
 
+## Documentation
+
+- **[Read the published abi3t guide](https://sebastiangolian.github.io/python-abi3t-demo/)** — explanation, build walkthrough, CI verification, and troubleshooting.
+- [Browse the documentation source](docs/index.md) in this repository.
+
 ## Build requirements
 
 - **Build interpreter:** free-threaded CPython 3.15 or newer (the `python3.15t` executable for the baseline build).
@@ -48,8 +53,11 @@ assert add(20, 22) == 42
 ## Test
 
 ```bash
-python3.15t -m pip install pytest
-python3.15t -m pytest -q
+python3.15t -m venv .venv-abi3t-test
+. .venv-abi3t-test/bin/activate
+python -m pip install --upgrade pip pytest dist/*.whl
+cd /tmp
+python -m pytest -q "$OLDPWD/tests/test_api.py"
 ```
 
 ### CI: verify the same wheel on both CPython variants
