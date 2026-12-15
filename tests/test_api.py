@@ -34,3 +34,8 @@ def test_add_overflow_raises(left, right):
 def test_add_rejects_invalid_arguments(args):
     with pytest.raises(TypeError):
         add(*args)
+
+
+def test_add_rejects_integer_outside_long_long_range():
+    with pytest.raises(OverflowError):
+        add(2**63, 0)
