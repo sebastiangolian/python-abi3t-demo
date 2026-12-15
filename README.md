@@ -46,7 +46,7 @@ This is a focused API demonstration, not a claim that arbitrary extensions can b
 
 ## GitHub Pages
 
-The documentation source is in `docs/`. Enable GitHub Pages in repository settings with the `main` branch and `/docs` folder as the publishing source.
+The documentation source is in `docs/`. The `pages.yml` workflow builds and deploys it after documentation changes reach `main`. In repository settings, set Pages deployment source to **GitHub Actions**.
 
 ## References
 
