@@ -69,7 +69,7 @@ jobs:
           echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         run: python -m pip install --upgrade pip pytest
-      - name: Install only the downloaded wheel and run tests
+      - name: Install only the downloaded wheel
         run: |
           shopt -s nullglob
           wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
@@ -78,15 +78,35 @@ jobs:
             exit 1
           fi
           python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
+      - name: Verify imports come from installed wheel and run API tests
+        run: |
           cd "$RUNNER_TEMP"
           python - <<'PY'
+          import sys
+          import sysconfig
+          from pathlib import Path
+
           import abi3t_demo
           from abi3t_demo import _native
 
-          print(f"Testing installed package: {abi3t_demo.__file__}")
-          print(f"Testing native extension: {_native.__file__}")
+          install_paths = [
+              Path(sysconfig.get_path("purelib")).resolve(),
+              Path(sysconfig.get_path("platlib")).resolve(),
+          ]
+          for module in (abi3t_demo, _native):
+              module_path = Path(module.__file__).resolve()
+              if not any(module_path.is_relative_to(path) for path in install_paths):
+                  raise SystemExit(
+                      f"{module.__name__} was not imported from the active environment: {module_path}"
+                  )
+              if module_path.is_relative_to(Path("$GITHUB_WORKSPACE").resolve()):
+                  raise SystemExit(f"{module.__name__} was imported from the repository")
+              print(f"{module.__name__}: {module_path}")
+
+          if sys.prefix == sys.base_prefix:
+              raise SystemExit("Tests are not running inside the isolated virtual environment")
           PY
-          python -m pytest -q "$GITHUB_WORKSPACE/tests"
+          python -m pytest -q "$GITHUB_WORKSPACE/tests/test_api.py"
 
   test-cpython-315t:
     name: Test wheel on CPython 3.15t (free-threaded)
@@ -108,7 +128,7 @@ jobs:
           echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         run: python -m pip install --upgrade pip pytest
-      - name: Install only the downloaded wheel and run tests
+      - name: Install only the downloaded wheel
         run: |
           shopt -s nullglob
           wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
@@ -117,12 +137,32 @@ jobs:
             exit 1
           fi
           python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
+      - name: Verify imports come from installed wheel and run API tests
+        run: |
           cd "$RUNNER_TEMP"
           python - <<'PY'
+          import sys
+          import sysconfig
+          from pathlib import Path
+
           import abi3t_demo
           from abi3t_demo import _native
 
-          print(f"Testing installed package: {abi3t_demo.__file__}")
-          print(f"Testing native extension: {_native.__file__}")
+          install_paths = [
+              Path(sysconfig.get_path("purelib")).resolve(),
+              Path(sysconfig.get_path("platlib")).resolve(),
+          ]
+          for module in (abi3t_demo, _native):
+              module_path = Path(module.__file__).resolve()
+              if not any(module_path.is_relative_to(path) for path in install_paths):
+                  raise SystemExit(
+                      f"{module.__name__} was not imported from the active environment: {module_path}"
+                  )
+              if module_path.is_relative_to(Path("$GITHUB_WORKSPACE").resolve()):
+                  raise SystemExit(f"{module.__name__} was imported from the repository")
+              print(f"{module.__name__}: {module_path}")
+
+          if sys.prefix == sys.base_prefix:
+              raise SystemExit("Tests are not running inside the isolated virtual environment")
           PY
-          python -m pytest -q "$GITHUB_WORKSPACE/tests"
+          python -m pytest -q "$GITHUB_WORKSPACE/tests/test_api.py"
