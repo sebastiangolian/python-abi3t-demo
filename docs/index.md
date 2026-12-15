@@ -1,3 +1,8 @@
+---
+layout: default
+title: python-abi3t-demo
+---
+
 # python-abi3t-demo
 
 This page documents a minimal C extension targeting CPython's `abi3t` Stable ABI.
