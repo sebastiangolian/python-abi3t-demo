@@ -31,15 +31,19 @@ def main() -> None:
         metadata = Parser().parsestr(archive.read(metadata_paths[0]).decode("utf-8"))
         actual = set(metadata.get_all("Tag", []))
         expected = {
-            f"{py}.{abi}.{platform}"
+            f"{py}-{abi}-{platform}"
             for py, abi, platform in itertools.product(
                 py_tag.split("."), abi_tag.split("."), platforms
             )
         }
         if actual != expected:
             raise SystemExit(f"Filename tags {sorted(expected)} != WHEEL tags {sorted(actual)}")
-        if not any(p.endswith(".abi3t.so") for p in archive.namelist()):
-            raise SystemExit("Wheel does not contain an .abi3t.so extension")
+        extensions = [
+            p for p in archive.namelist()
+            if p.endswith(".so") and ".abi3t-" in p
+        ]
+        if not extensions:
+            raise SystemExit("Wheel does not contain an abi3t native extension")
     print(f"Verified {wheel.name}; filename tags match WHEEL metadata")
 
 
