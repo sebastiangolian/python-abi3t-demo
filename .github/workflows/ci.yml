@@ -14,11 +14,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.15t'
+      - name: Verify free-threaded build interpreter
+        run: |
+          python - <<'PY'
+          import sys
+          import sysconfig
+
+          if sys.version_info < (3, 15):
+              raise SystemExit(f"CPython 3.15+ is required, got {sys.version}")
+          if sysconfig.get_config_var("Py_GIL_DISABLED") != 1:
+              raise SystemExit("Wheel must be built with free-threaded CPython (Py_GIL_DISABLED=1)")
+          print(f"Building with free-threaded {sys.version}")
+          PY
       - name: Install test and wheel frontend
-        run: python -m pip install --upgrade pip setuptools pytest build
-      - name: Build abi3t wheel
+        run: python -m pip install --upgrade pip build pytest
+      - name: Build abi3t wheel in an isolated environment
         run: python -m build --wheel
       - name: Verify wheel filename, platform and WHEEL metadata
         run: python scripts/verify_wheel.py
       - name: Install wheel and run tests
-        run: python -m pip install --force-reinstall --no-deps dist/*.whl && python -m pytest -q
+        run: |
+          python -m pip install --force-reinstall --no-deps dist/*.whl
+          python -m pytest -q
