@@ -42,11 +42,15 @@ jobs:
           echo "Built wheel: ${wheels[0]}"
       - name: Verify wheel filename, platform and WHEEL metadata
         run: python scripts/verify_wheel.py
-      - name: Upload abi3t wheel
+      - name: Record built wheel SHA-256
+        run: sha256sum dist/*.whl > dist/abi3t-wheel.sha256
+      - name: Upload abi3t wheel and checksum
         uses: actions/upload-artifact@v4
         with:
           name: abi3t-wheel
-          path: dist/*.whl
+          path: |
+            dist/*.whl
+            dist/abi3t-wheel.sha256
           if-no-files-found: error
 
   test-cpython-315:
@@ -69,6 +73,10 @@ jobs:
           echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         run: python -m pip install --upgrade pip pytest
+      - name: Verify downloaded wheel SHA-256
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          sha256sum --check dist/abi3t-wheel.sha256
       - name: Install only the downloaded wheel
         run: |
           shopt -s nullglob
@@ -132,6 +140,10 @@ jobs:
           echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
       - name: Install test dependencies
         run: python -m pip install --upgrade pip pytest
+      - name: Verify downloaded wheel SHA-256
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          sha256sum --check dist/abi3t-wheel.sha256
       - name: Install only the downloaded wheel
         run: |
           shopt -s nullglob
