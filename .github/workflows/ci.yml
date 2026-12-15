@@ -7,22 +7,40 @@ on:
 
 jobs:
   test:
-    name: CPython ${{ matrix.python-version }}
+    name: CPython 3.15t (free-threaded)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.15', '3.15t']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install test dependencies
-        run: python -m pip install --upgrade pip setuptools wheel pytest
-      - name: Build abi3t extension
-        run: python setup.py build_ext --inplace
-      - name: Verify abi3t filename
-        run: python -c "import pathlib; p=pathlib.Path('abi3t_demo'); assert any(x.name.endswith('.abi3t.so') for x in p.iterdir()), list(p.iterdir())"
-      - name: Run tests
-        run: python -m pytest -q
+          python-version: '3.15t'
+      - name: Verify free-threaded build interpreter
+        run: |
+          python - <<'PY'
+          import sys
+          import sysconfig
+
+          if sys.version_info < (3, 15):
+              raise SystemExit(f"CPython 3.15+ is required, got {sys.version}")
+          if sysconfig.get_config_var("Py_GIL_DISABLED") != 1:
+              raise SystemExit("Wheel must be built with free-threaded CPython (Py_GIL_DISABLED=1)")
+          print(f"Building with free-threaded {sys.version}")
+          PY
+      - name: Install test and wheel frontend
+        run: python -m pip install --upgrade pip build pytest
+      - name: Build abi3t wheel in an isolated environment
+        run: python -m build --wheel
+      - name: Verify wheel filename, platform and WHEEL metadata
+        run: python scripts/verify_wheel.py
+      - name: Install wheel and run tests
+        run: |
+          python -m pip install --force-reinstall --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import abi3t_demo
+          from abi3t_demo import _native
+
+          print(f"Testing installed package: {abi3t_demo.__file__}")
+          print(f"Testing native extension: {_native.__file__}")
+          PY
+          python -m pytest -q "$GITHUB_WORKSPACE/tests"
