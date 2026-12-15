@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'fix/**']
+  pull_request:
+
+jobs:
+  test:
+    name: CPython ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.15', '3.15t']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip setuptools wheel pytest
+      - name: Build abi3t extension
+        run: python setup.py build_ext --inplace
+      - name: Verify abi3t filename
+        run: python -c "import pathlib; p=pathlib.Path('abi3t_demo'); assert any(x.name.endswith('.abi3t.so') for x in p.iterdir()), list(p.iterdir())"
+      - name: Run tests
+        run: python -m pytest -q
