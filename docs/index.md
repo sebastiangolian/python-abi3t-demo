@@ -265,18 +265,178 @@ provide suitable synchronization or otherwise follow the applicable CPython
 thread-safety requirements. Do not copy the declaration into another extension
 without reviewing its complete implementation.
 
-## Build and test
+## Reproducible local build and test
 
-Use the repository's [README build instructions](../README.md) for the exact
-commands and prerequisites. In brief, the project requires a free-threaded
-CPython 3.15+ build interpreter and setuptools 84.2.0 or newer. The CI workflow
-builds one wheel on CPython 3.15t, verifies its tags, and tests that same wheel
-on both CPython 3.15 (GIL-enabled) and CPython 3.15t (free-threaded).
+### Prerequisites
 
-The free-threaded CI job checks `sys._is_gil_enabled()` before and after
-importing the extension. This helps verify that importing the module does not
-silently enable the GIL. The two interpreter jobs also verify the downloaded
-wheel's SHA-256 checksum, ensuring they test the same build artifact.
+Run the following commands from the repository root on a POSIX-like shell
+(Linux or macOS). You need:
+
+- a **free-threaded CPython 3.15 or newer** installation, available as
+  `python3.15t` for the baseline example;
+- a C compiler and the platform's native build tools;
+- network access the first time, so pip can install the build and test tools.
+
+Check that the selected interpreter really is free-threaded:
+
+```bash
+python3.15t -c "import sys, sysconfig; print(sys.version); print('Py_GIL_DISABLED =', sysconfig.get_config_var('Py_GIL_DISABLED'))"
+```
+
+For this build, `Py_GIL_DISABLED` should report `1`. A regular GIL-enabled
+CPython 3.15 interpreter is not a substitute: setuptools determines the
+`abi3t` portion of the wheel tag from the interpreter used for the build.
+
+### Install build dependencies and build the wheel
+
+The project uses the PEP 517 backend `setuptools.build_meta`. Its
+[`pyproject.toml`](../pyproject.toml) requires `setuptools>=84.2.0`; pip
+creates an isolated build environment and resolves that requirement
+automatically. Install the `build` frontend into the free-threaded interpreter,
+then build:
+
+```bash
+python3.15t -m pip install --upgrade pip build
+python3.15t -m build --wheel
+```
+
+The wheel is written to `dist/`. Its name should have this shape:
+
+```text
+python_abi3t_demo-0.1.0-cp315-abi3.abi3t-<platform>.whl
+```
+
+Do not rename the wheel or edit its metadata: the filename and the internal
+`*.dist-info/WHEEL` tags must agree.
+
+### Verify the wheel
+
+Run the repository's verifier with the same free-threaded interpreter used to
+build the wheel:
+
+```bash
+python3.15t scripts/verify_wheel.py
+```
+
+The script expects exactly one wheel in `dist/`. It checks the `cp315` Python
+tag, the combined `abi3.abi3t` ABI tag, the host platform tag, matching tags
+inside the wheel's `WHEEL` metadata, and the presence of the compiled
+`.abi3t` extension. A successful run prints the verified wheel filename.
+If there are old wheels in `dist/`, remove them before rebuilding so the
+script has exactly one candidate.
+
+### Install the wheel and run the API tests
+
+Use a virtual environment so the test exercises the installed wheel rather
+than an extension left in the source tree. The following commands create an
+environment, install the locally built wheel and pytest, then run the test
+file from outside the checkout:
+
+```bash
+python3.15t -m venv .venv-abi3t
+. .venv-abi3t/bin/activate
+python -m pip install --upgrade pip
+python -m pip install pytest dist/*.whl
+cd /tmp
+python -m pytest -q "$OLDPWD/tests/test_api.py"
+```
+
+On macOS, the virtual-environment activation command is the same. On Windows,
+use the matching `Scripts\\activate` activation path and the appropriate
+wheel-compatible CPython build. Running pytest from outside the repository
+prevents the checkout's source package from shadowing the installed package.
+
+The tests cover successful addition, invalid arguments, and values or results
+outside the signed C `long long` range. The public API is available as:
+
+```python
+from abi3t_demo import add
+
+assert add(20, 22) == 42
+```
+
+### Troubleshooting
+
+**`python3.15t` is not found**
+
+Install a CPython 3.15+ free-threaded build for your operating system, then
+ensure its executable is on `PATH`. The executable name may differ by
+distribution; use its actual path consistently in place of `python3.15t`.
+Do not silently substitute regular `python3.15`: it will not produce the
+intended `abi3.abi3t` wheel. Confirm the build with the `Py_GIL_DISABLED`
+check above.
+
+**No C compiler or compiler toolchain is available**
+
+Install the compiler toolchain supported by your CPython distribution and
+platform, then open a new shell if the installer changed `PATH`. Typical
+requirements are a C compiler and linker plus platform build tools (for
+example, GCC or Clang on Unix-like systems, or the Visual C++ build tools on
+Windows). If Python itself was installed without the development headers or
+build configuration needed for extension compilation, install a suitable
+development-enabled CPython distribution. The build error normally identifies
+the missing compiler or header.
+
+**The build reports an unsupported or too-old setuptools version**
+
+The project requires setuptools 84.2.0 or newer. Check the version in the
+interpreter used for the build:
+
+```bash
+python3.15t -m pip show setuptools
+```
+
+Upgrade the build frontend and retry:
+
+```bash
+python3.15t -m pip install --upgrade pip build "setuptools>=84.2.0"
+python3.15t -m build --wheel
+```
+
+The PEP 517 isolated environment should install the version declared by
+`pyproject.toml`; if an older version is still selected, check whether pip is
+using a custom package index or build constraints that pin setuptools below
+84.2.0. Correct that constraint rather than weakening the project's minimum.
+
+**The verifier reports multiple or no wheels**
+
+The verifier intentionally requires exactly one `.whl` in `dist/`. Remove
+stale build artifacts and run the build again:
+
+```bash
+rm -rf build dist
+python3.15t -m build --wheel
+python3.15t scripts/verify_wheel.py
+```
+
+**The wheel tag or platform check fails**
+
+Build with the free-threaded interpreter and do not rename the artifact. The
+verifier compares the wheel's platform tag with the current host and checks
+that filename tags match the internal `WHEEL` metadata. Build and verify on
+the same machine/environment; a wheel for another platform is not expected to
+pass the host-platform check.
+
+### CI cross-interpreter verification
+
+The `CI` workflow verifies the built binary rather than rebuilding the
+extension separately for each interpreter:
+
+1. `build-wheel` runs on free-threaded CPython 3.15t, builds exactly one
+   wheel, and runs `scripts/verify_wheel.py`.
+2. The job calculates a SHA-256 checksum and uploads the wheel and checksum
+   as the `abi3t-wheel` artifact.
+3. The GIL-enabled CPython 3.15 and free-threaded CPython 3.15t jobs download
+   that same artifact and verify its checksum before installation.
+4. Each job installs only the downloaded wheel in an isolated environment
+   and runs `tests/test_api.py` from outside the repository checkout.
+5. The free-threaded job checks `sys._is_gil_enabled()` before and after
+   importing the extension. It fails if the GIL is already enabled, the
+   runtime check is unavailable, or importing the extension enables the GIL.
+
+This checks that the same `abi3.abi3t` binary installs and passes the API
+tests on both interpreter variants. The workflow artifact remains available
+for inspection after the run.
 
 ## Further reading
 
