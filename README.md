@@ -4,20 +4,25 @@ A small, self-contained example of a native C extension targeting CPython's `abi
 
 ## Requirements
 
-- CPython 3.15 or newer (GIL-enabled or free-threaded build)
+- Free-threaded CPython 3.15 or newer (`python3.15t`)
 - A C compiler
-- `pip`, `setuptools`, and `wheel`
+- `pip` and `build`
 
-## Build and install
+## Build a wheel
+
+Run this single command from the repository root with free-threaded CPython 3.15+ installed:
 
 ```bash
-python -m pip install --upgrade pip setuptools wheel
-python setup.py build_ext --inplace
+python3.15t -m pip install build && python3.15t -m build --wheel
 ```
 
-The build defines `Py_TARGET_ABI3T=0x30f0000` and `Py_LIMITED_API=0x030f0000`, selecting the CPython 3.15 Limited API for `abi3t`. On Unix-like systems the extension uses the `.abi3t.so` suffix; Windows uses the normal `.pyd` suffix.
+The wheel is written to `dist/` and setuptools generates its filename and metadata directly. On CPython 3.15t the expected compatibility tag is `cp315-abi3.abi3t`; no post-build renaming or metadata editing is needed. The isolated build environment installs the backend version declared in `pyproject.toml`.
+
+The extension build defines `Py_TARGET_ABI3T=0x30f0000` and `Py_LIMITED_API=0x030f0000`, with `py_limited_api=True`. The wheel configuration sets the Limited API Python tag to `cp315`; setuptools combines it with the `abi3t` ABI tag when building under free-threaded CPython.
 
 ## Use
+
+After building, install the wheel from `dist/` and use the public API:
 
 ```python
 from abi3t_demo import add
@@ -30,8 +35,8 @@ assert add(20, 22) == 42
 ## Test
 
 ```bash
-python -m pip install pytest
-python -m pytest -q
+python3.15t -m pip install pytest
+python3.15t -m pytest -q
 ```
 
 GitHub Actions builds and tests on ordinary CPython 3.15 and free-threaded CPython 3.15t.
