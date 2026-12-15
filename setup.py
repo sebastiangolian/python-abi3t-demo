@@ -22,7 +22,7 @@ setup(
         Extension(
             "abi3t_demo._native",
             sources=["src/native.c"],
-            define_macros=[("Py_TARGET_ABI3T", "0x30f0000")],
+            define_macros=[("Py_TARGET_ABI3T", "0x30f0000"), ("Py_LIMITED_API", "0x030f0000")],
             py_limited_api=True,
         )
     ],
