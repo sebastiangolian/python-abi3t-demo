@@ -53,8 +53,11 @@ assert add(20, 22) == 42
 ## Test
 
 ```bash
-python3.15t -m pip install pytest
-python3.15t -m pytest -q
+python3.15t -m venv .venv-abi3t-test
+. .venv-abi3t-test/bin/activate
+python -m pip install --upgrade pip pytest dist/*.whl
+cd /tmp
+python -m pytest -q "$OLDPWD/tests/test_api.py"
 ```
 
 ### CI: verify the same wheel on both CPython variants
