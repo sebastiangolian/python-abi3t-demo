@@ -1,0 +1,4 @@
+title: python-abi3t-demo
+description: A minimal CPython abi3t extension example
+theme: minima
+markdown: kramdown
