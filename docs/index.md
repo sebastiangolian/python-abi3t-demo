@@ -84,13 +84,13 @@ binary works on older CPython versions than the version selected by the build.
 
 The most relevant files are:
 
-- [`src/native.c`](../src/native.c) — the native implementation and module export.
-- [`abi3t_demo/__init__.py`](../abi3t_demo/__init__.py) — the small public Python API.
-- [`setup.py`](../setup.py) — extension and Limited API build configuration.
-- [`pyproject.toml`](../pyproject.toml) — PEP 517 build-system requirements and project metadata.
-- [`tests/test_api.py`](../tests/test_api.py) — API behavior and error handling tests.
-- [`scripts/verify_wheel.py`](../scripts/verify_wheel.py) — wheel filename, platform, and internal metadata validation.
-- [`README.md`](../README.md) — copy-pasteable local build and test commands, plus the CI artifact verification flow.
+- [`src/native.c`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/src/native.c) — the native implementation and module export.
+- [`abi3t_demo/__init__.py`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/abi3t_demo/__init__.py) — the small public Python API.
+- [`setup.py`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/setup.py) — extension and Limited API build configuration.
+- [`pyproject.toml`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/pyproject.toml) — PEP 517 build-system requirements and project metadata.
+- [`tests/test_api.py`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/tests/test_api.py) — API behavior and error handling tests.
+- [`scripts/verify_wheel.py`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/scripts/verify_wheel.py) — wheel filename, platform, and internal metadata validation.
+- [`README.md`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/README.md) — copy-pasteable local build and test commands, plus the CI artifact verification flow.
 
 The extension exports a native `add(left, right)` function. It accepts values
 that can be parsed as signed C `long long` integers, checks addition overflow
@@ -99,7 +99,7 @@ small API keeps the example focused on ABI and packaging mechanics.
 
 ## Inside the native implementation
 
-The complete implementation is in [`src/native.c`](../src/native.c). It is
+The complete implementation is in [`src/native.c`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/src/native.c). It is
 intentionally small, but each part demonstrates an important constraint of a
 Stable-ABI extension.
 
@@ -206,8 +206,8 @@ declare `Py_MOD_GIL_NOT_USED` merely to obtain a desired wheel tag.
 
 ## Build configuration and wheel tags
 
-The extension build is configured in [`setup.py`](../setup.py), while
-[`pyproject.toml`](../pyproject.toml) selects `setuptools.build_meta` and
+The extension build is configured in [`setup.py`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/setup.py), while
+[`pyproject.toml`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/pyproject.toml) selects `setuptools.build_meta` and
 requires setuptools 84.2.0 or newer.
 
 The `Extension` definition contains four important settings:
@@ -222,7 +222,7 @@ The `Extension` definition contains four important settings:
 The `bdist_wheel` option sets `py_limited_api` to `cp315`. This sets the
 minimum CPython version encoded in the wheel's Python tag. The build is
 intentionally performed with a free-threaded CPython 3.15 interpreter, as
-described in the [README](../README.md), so the produced artifact carries the
+described in the [README](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/README.md), so the produced artifact carries the
 combined Stable ABI tag.
 
 ### Reading `cp315-abi3.abi3t`
@@ -245,7 +245,7 @@ The platform field follows it in the full wheel filename, and must also match
 the target system. Nor does a tag alone prove that the extension is safe:
 the source must use the promised API and meet the free-threading requirements.
 
-The repository's [wheel verifier](../scripts/verify_wheel.py) checks that the
+The repository's [wheel verifier](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/scripts/verify_wheel.py) checks that the
 filename contains the expected `cp315` and `abi3.abi3t` tags, that the
 platform tag matches the build host, and that the internal `WHEEL` metadata
 agrees with the filename. It also checks that the built wheel contains the
@@ -290,7 +290,7 @@ CPython 3.15 interpreter is not a substitute: setuptools determines the
 ### Install build dependencies and build the wheel
 
 The project uses the PEP 517 backend `setuptools.build_meta`. Its
-[`pyproject.toml`](../pyproject.toml) requires `setuptools>=84.2.0`; pip
+[`pyproject.toml`](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/pyproject.toml) requires `setuptools>=84.2.0`; pip
 creates an isolated build environment and resolves that requirement
 automatically. Install the `build` frontend into the free-threaded interpreter,
 then build:
@@ -419,7 +419,7 @@ pass the host-platform check.
 
 ### CI cross-interpreter verification
 
-The repository's [`CI` workflow](../.github/workflows/ci.yml) deliberately
+The repository's [`CI` workflow](https://github.com/sebastiangolian/python-abi3t-demo/blob/main/.github/workflows/ci.yml) deliberately
 builds the extension **once** and reuses that exact wheel in both interpreter
 jobs. This avoids a misleading test in which each interpreter receives a
 different binary.
