@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  test:
-    name: CPython 3.15t (free-threaded)
+  build-wheel:
+    name: Build abi3t wheel
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,21 +26,174 @@ jobs:
               raise SystemExit("Wheel must be built with free-threaded CPython (Py_GIL_DISABLED=1)")
           print(f"Building with free-threaded {sys.version}")
           PY
-      - name: Install test and wheel frontend
-        run: python -m pip install --upgrade pip build pytest
+      - name: Install build frontend
+        run: python -m pip install --upgrade pip build
       - name: Build abi3t wheel in an isolated environment
         run: python -m build --wheel
+      - name: Require exactly one wheel
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 ]]; then
+            echo "Expected exactly one wheel in dist/, found ${#wheels[@]}"
+            printf '%s\n' "${wheels[@]}"
+            exit 1
+          fi
+          echo "Built wheel: ${wheels[0]}"
       - name: Verify wheel filename, platform and WHEEL metadata
         run: python scripts/verify_wheel.py
-      - name: Install wheel and run tests
+      - name: Record built wheel SHA-256
+        run: sha256sum dist/*.whl > dist/abi3t-wheel.sha256
+      - name: Upload abi3t wheel and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: |
+            dist/*.whl
+            dist/abi3t-wheel.sha256
+          if-no-files-found: error
+
+  test-cpython-315:
+    name: Test wheel on CPython 3.15 (GIL-enabled)
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+      - name: Download built abi3t wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: dist
+      - name: Create clean test environment
         run: |
-          python -m pip install --force-reinstall --no-deps dist/*.whl
+          python -m venv "$RUNNER_TEMP/abi3t-test-venv"
+          echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
+      - name: Verify downloaded wheel SHA-256
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          sha256sum --check dist/abi3t-wheel.sha256
+      - name: Install only the downloaded wheel
+        run: |
+          shopt -s nullglob
+          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 ]]; then
+            echo "Expected exactly one downloaded wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
+      - name: Verify imports come from installed wheel and run API tests
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
           cd "$RUNNER_TEMP"
           python - <<'PY'
+          import os
+          import sys
+          import sysconfig
+          from pathlib import Path
+
           import abi3t_demo
           from abi3t_demo import _native
 
-          print(f"Testing installed package: {abi3t_demo.__file__}")
-          print(f"Testing native extension: {_native.__file__}")
+          install_paths = [
+              Path(sysconfig.get_path("purelib")).resolve(),
+              Path(sysconfig.get_path("platlib")).resolve(),
+          ]
+          workspace = Path(os.environ["WORKSPACE"]).resolve()
+          for module in (abi3t_demo, _native):
+              module_path = Path(module.__file__).resolve()
+              if not any(module_path.is_relative_to(path) for path in install_paths):
+                  raise SystemExit(
+                      f"{module.__name__} was not imported from the active environment: {module_path}"
+                  )
+              if module_path.is_relative_to(workspace):
+                  raise SystemExit(f"{module.__name__} was imported from the repository")
+              print(f"{module.__name__}: {module_path}")
+
+          if sys.prefix == sys.base_prefix:
+              raise SystemExit("Tests are not running inside the isolated virtual environment")
           PY
-          python -m pytest -q "$GITHUB_WORKSPACE/tests"
+          python -m pytest -q "$GITHUB_WORKSPACE/tests/test_api.py"
+
+  test-cpython-315t:
+    name: Test wheel on CPython 3.15t (free-threaded)
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15t'
+      - name: Download built abi3t wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: dist
+      - name: Create clean test environment
+        run: |
+          python -m venv "$RUNNER_TEMP/abi3t-test-venv"
+          echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
+      - name: Verify downloaded wheel SHA-256
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          sha256sum --check dist/abi3t-wheel.sha256
+      - name: Install only the downloaded wheel
+        run: |
+          shopt -s nullglob
+          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 ]]; then
+            echo "Expected exactly one downloaded wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
+      - name: Verify imports preserve disabled GIL and run API tests
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import os
+          import sys
+          import sysconfig
+          from pathlib import Path
+
+          is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
+          if is_gil_enabled is None:
+              raise SystemExit("CPython 3.15t must expose sys._is_gil_enabled()")
+          if is_gil_enabled():
+              raise SystemExit("GIL must be disabled before importing abi3t_demo")
+          print("GIL is disabled before importing abi3t_demo")
+
+          import abi3t_demo
+          from abi3t_demo import _native
+
+          if is_gil_enabled():
+              raise SystemExit("Importing abi3t_demo/_native enabled the GIL")
+          print("GIL remains disabled after importing abi3t_demo/_native")
+
+          install_paths = [
+              Path(sysconfig.get_path("purelib")).resolve(),
+              Path(sysconfig.get_path("platlib")).resolve(),
+          ]
+          workspace = Path(os.environ["WORKSPACE"]).resolve()
+          for module in (abi3t_demo, _native):
+              module_path = Path(module.__file__).resolve()
+              if not any(module_path.is_relative_to(path) for path in install_paths):
+                  raise SystemExit(
+                      f"{module.__name__} was not imported from the active environment: {module_path}"
+                  )
+              if module_path.is_relative_to(workspace):
+                  raise SystemExit(f"{module.__name__} was imported from the repository")
+              print(f"{module.__name__}: {module_path}")
+
+          if sys.prefix == sys.base_prefix:
+              raise SystemExit("Tests are not running inside the isolated virtual environment")
+          PY
+          python -m pytest -q "$GITHUB_WORKSPACE/tests/test_api.py"
