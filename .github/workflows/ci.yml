@@ -141,7 +141,7 @@ jobs:
             exit 1
           fi
           python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
-      - name: Verify imports come from installed wheel and run API tests
+      - name: Verify imports preserve disabled GIL and run API tests
         env:
           WORKSPACE: ${{ github.workspace }}
         run: |
@@ -152,8 +152,19 @@ jobs:
           import sysconfig
           from pathlib import Path
 
+          is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
+          if is_gil_enabled is None:
+              raise SystemExit("CPython 3.15t must expose sys._is_gil_enabled()")
+          if is_gil_enabled():
+              raise SystemExit("GIL must be disabled before importing abi3t_demo")
+          print("GIL is disabled before importing abi3t_demo")
+
           import abi3t_demo
           from abi3t_demo import _native
+
+          if is_gil_enabled():
+              raise SystemExit("Importing abi3t_demo/_native enabled the GIL")
+          print("GIL remains disabled after importing abi3t_demo/_native")
 
           install_paths = [
               Path(sysconfig.get_path("purelib")).resolve(),
