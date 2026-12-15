@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  test:
-    name: CPython 3.15t (free-threaded)
+  build-wheel:
+    name: Build abi3t wheel
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,12 +26,43 @@ jobs:
               raise SystemExit("Wheel must be built with free-threaded CPython (Py_GIL_DISABLED=1)")
           print(f"Building with free-threaded {sys.version}")
           PY
-      - name: Install test and wheel frontend
-        run: python -m pip install --upgrade pip build pytest
+      - name: Install build frontend
+        run: python -m pip install --upgrade pip build
       - name: Build abi3t wheel in an isolated environment
         run: python -m build --wheel
       - name: Verify wheel filename, platform and WHEEL metadata
         run: python scripts/verify_wheel.py
+      - name: Upload abi3t wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  test-installed-wheel:
+    name: CPython ${{ matrix.python-version }} (${{ matrix.runtime }})
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: '3.15'
+            runtime: GIL-enabled
+          - python-version: '3.15t'
+            runtime: free-threaded
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Download built abi3t wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: dist
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
       - name: Install wheel and run tests
         run: |
           python -m pip install --force-reinstall --no-deps dist/*.whl
