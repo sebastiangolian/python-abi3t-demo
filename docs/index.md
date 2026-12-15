@@ -97,6 +97,160 @@ that can be parsed as signed C `long long` integers, checks addition overflow
 before performing the operation, and returns a Python integer. The deliberately
 small API keeps the example focused on ABI and packaging mechanics.
 
+## Inside the native implementation
+
+The complete implementation is in [`src/native.c`](../src/native.c). It is
+intentionally small, but each part demonstrates an important constraint of a
+Stable-ABI extension.
+
+### Opaque Python objects and public API calls
+
+The source includes `Python.h` and uses `PyObject *` only as an opaque handle.
+It does not dereference a Python object, access CPython structure fields, or
+depend on private object layouts. Instead, it uses public C API functions:
+
+- `PyArg_ParseTuple` parses the two positional arguments using the `LL`
+  format, storing them in C `long long` variables.
+- `PyErr_SetString` reports an overflow using `PyExc_OverflowError`.
+- `PyLong_FromLongLong` creates the Python integer result.
+
+This is important because object layout and implementation details are not a
+portable extension interface. Staying within the supported Limited API is part
+of producing a binary that can rely on the Stable ABI.
+
+### The native function and overflow handling
+
+`native_add` has the conventional C-extension method signature: it receives
+the module (or method receiver) and the argument tuple, and returns a new
+`PyObject *`. The receiver is unused, so the implementation explicitly casts
+it to `void` to avoid an unused-parameter warning.
+
+Before evaluating `left + right`, the function checks whether the result would
+exceed `LLONG_MAX` or fall below `LLONG_MIN`. Checking first matters: signed
+integer overflow in C is undefined behavior, so calculating the sum and then
+checking it would be too late. On overflow the function sets a Python exception
+and returns `NULL`, the C API convention for a failed call. Otherwise it
+converts the sum to a Python integer.
+
+The `native_methods` table registers this function under the Python-visible
+name `add`. Its final all-zero entry is the sentinel that terminates the
+method table.
+
+### PEP 793: exporting the module with `PyModExport__native`
+
+Traditional extension modules commonly expose a `PyInit_<name>` initialization
+function that constructs and returns a module. This example instead follows the
+PEP 793 module-export mechanism: it exposes a function named
+`PyModExport__native` that returns a static array of module slots.
+
+The `PyMODEXPORT_FUNC` declaration applies the export convention expected by
+the CPython build. The function itself does not allocate or initialize a module;
+it simply returns `native_slots`. The static slot array describes the module
+declaratively, and its lifetime covers the module loader's use of that data.
+
+This is why the implementation comment says that PEP 793 replaces the
+`PyInit_*` entry point with a static-data export hook. The hook name corresponds
+to the final component of the extension module name, `_native`, in
+`abi3t_demo._native`.
+
+### `PyABIInfo_VAR` and the ABI descriptor
+
+`PyABIInfo_VAR(abi_info)` declares the ABI information object required by the
+PEP 793 export. The first entry in the slot array is
+`PySlot_STATIC_DATA(Py_mod_abi, &abi_info)`, which associates that descriptor
+with the module's `Py_mod_abi` slot.
+
+The descriptor is not an application-level feature. It is part of the module
+export contract: it allows the runtime to identify the ABI the extension is
+claiming to target. Keeping it in the module's static export data avoids
+constructing the module through a version-specific initialization routine.
+
+### The module slot array
+
+Each entry in `native_slots` supplies one piece of module metadata or behavior:
+
+| Slot | Value | Purpose |
+| --- | --- | --- |
+| `Py_mod_abi` | `&abi_info` | Supplies the ABI descriptor. |
+| `Py_mod_name` | `"_native"` | Declares the module's short name. |
+| `Py_mod_doc` | A static string | Provides the module docstring. |
+| `Py_mod_methods` | `native_methods` | Registers the C method table. |
+| `Py_mod_gil` | `Py_MOD_GIL_NOT_USED` | Declares that the module does not require the GIL. |
+| `PySlot_END` | Terminator | Marks the end of the slot array. |
+
+The `PySlot_STATIC_DATA` entries describe static data such as the ABI
+descriptor, name, documentation, and method table. The GIL declaration uses
+`PySlot_DATA` because it supplies the slot's value directly. The array is
+static and immutable after definition, matching the export hook's static-data
+design.
+
+### Why `Py_MOD_GIL_NOT_USED` is justified here
+
+The module explicitly declares `Py_MOD_GIL_NOT_USED`. This is a promise that
+the extension can be used without the GIL; it is not an instruction to CPython
+to make the implementation thread-safe.
+
+For this example, the declaration is supported by the implementation:
+
+- there is no mutable process-global native state;
+- each invocation keeps its operands in local variables;
+- the method uses Python's public C API rather than inspecting internal object
+  representations; and
+- the function does not share or mutate extension-owned native data between
+  calls.
+
+If an extension adds shared mutable state, caches, background threads, or
+references to native resources, this analysis must be revisited. Such state
+may require locks or another synchronization strategy. A module must never
+declare `Py_MOD_GIL_NOT_USED` merely to obtain a desired wheel tag.
+
+## Build configuration and wheel tags
+
+The extension build is configured in [`setup.py`](../setup.py), while
+[`pyproject.toml`](../pyproject.toml) selects `setuptools.build_meta` and
+requires setuptools 84.2.0 or newer.
+
+The `Extension` definition contains four important settings:
+
+| Setting | Value in this project | Meaning |
+| --- | --- | --- |
+| `sources` | `["src/native.c"]` | Compiles the native implementation. |
+| `Py_TARGET_ABI3T` | `0x30f0000` | Selects the CPython 3.15 `abi3t` target API. |
+| `Py_LIMITED_API` | `0x030f0000` | Enables the corresponding CPython 3.15 Limited API declarations. |
+| `py_limited_api` | `True` | Tells setuptools to build the extension using the Limited API mode. |
+
+The `bdist_wheel` option sets `py_limited_api` to `cp315`. This sets the
+minimum CPython version encoded in the wheel's Python tag. The build is
+intentionally performed with a free-threaded CPython 3.15 interpreter, as
+described in the [README](../README.md), so the produced artifact carries the
+combined Stable ABI tag.
+
+### Reading `cp315-abi3.abi3t`
+
+The relevant portion of the wheel filename is:
+
+```text
+cp315-abi3.abi3t
+```
+
+It contains two separate wheel-tag fields:
+
+- `cp315` is the Python/implementation tag: this wheel targets CPython 3.15
+  and later versions covered by the relevant ABI compatibility.
+- `abi3.abi3t` is the ABI tag field. It advertises compatibility with both the
+  conventional `abi3` Stable ABI and the free-threaded `abi3t` Stable ABI.
+
+The tag does not mean “any Python 3” and does not remove platform constraints.
+The platform field follows it in the full wheel filename, and must also match
+the target system. Nor does a tag alone prove that the extension is safe:
+the source must use the promised API and meet the free-threading requirements.
+
+The repository's [wheel verifier](../scripts/verify_wheel.py) checks that the
+filename contains the expected `cp315` and `abi3.abi3t` tags, that the
+platform tag matches the build host, and that the internal `WHEEL` metadata
+agrees with the filename. It also checks that the built wheel contains the
+native extension.
+
 ## The free-threading requirement is more than a wheel tag
 
 A module must be safe to run in a free-threaded interpreter before it can
