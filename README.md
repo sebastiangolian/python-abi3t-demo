@@ -52,7 +52,18 @@ python3.15t -m pip install pytest
 python3.15t -m pytest -q
 ```
 
-GitHub Actions builds the wheel on free-threaded CPython 3.15t, verifies its ABI/platform tags and internal metadata, installs it, and runs the test suite.
+### CI: verify the same wheel on both CPython variants
+
+The `CI` workflow verifies the built binary rather than rebuilding the extension separately for each interpreter:
+
+1. `build-wheel` runs on free-threaded CPython 3.15t, builds exactly one wheel, and runs `scripts/verify_wheel.py` to validate its filename, platform tag, and internal `WHEEL` metadata.
+2. The job calculates a SHA-256 checksum for that wheel and uploads both the `.whl` file and checksum as the `abi3t-wheel` workflow artifact.
+3. `test-cpython-315` (GIL-enabled CPython 3.15) and `test-cpython-315t` (free-threaded CPython 3.15t) download that same artifact. Each job checks the wheel against the uploaded SHA-256 manifest before installation; a missing or modified wheel fails the job.
+4. Each job creates an isolated virtual environment, installs only the downloaded wheel with `pip install --only-binary=:all: --no-deps <wheel>`, and runs `tests/test_api.py` from outside the repository. The import checks ensure both `abi3t_demo` and `abi3t_demo._native` resolve from the environment's installed package directories, not from the checkout.
+5. The free-threaded job checks `sys._is_gil_enabled()` before importing the package and again after importing the native extension. It fails if the GIL is already enabled, the runtime check is unavailable, or importing the extension enables the GIL.
+
+Because both test jobs download and verify the single wheel produced by `build-wheel`, passing results demonstrate that this exact `abi3.abi3t` binary installs and passes the same API tests on both interpreter variants. The `abi3t-wheel` artifact (wheel plus checksum) remains available in the GitHub Actions workflow run for inspection.
+
 
 ## Why this is abi3t-compatible
 
