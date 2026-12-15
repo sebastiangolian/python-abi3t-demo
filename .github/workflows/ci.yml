@@ -79,9 +79,12 @@ jobs:
           fi
           python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
       - name: Verify imports come from installed wheel and run API tests
+        env:
+          WORKSPACE: ${{ github.workspace }}
         run: |
           cd "$RUNNER_TEMP"
           python - <<'PY'
+          import os
           import sys
           import sysconfig
           from pathlib import Path
@@ -93,13 +96,14 @@ jobs:
               Path(sysconfig.get_path("purelib")).resolve(),
               Path(sysconfig.get_path("platlib")).resolve(),
           ]
+          workspace = Path(os.environ["WORKSPACE"]).resolve()
           for module in (abi3t_demo, _native):
               module_path = Path(module.__file__).resolve()
               if not any(module_path.is_relative_to(path) for path in install_paths):
                   raise SystemExit(
                       f"{module.__name__} was not imported from the active environment: {module_path}"
                   )
-              if module_path.is_relative_to(Path("$GITHUB_WORKSPACE").resolve()):
+              if module_path.is_relative_to(workspace):
                   raise SystemExit(f"{module.__name__} was imported from the repository")
               print(f"{module.__name__}: {module_path}")
 
@@ -138,9 +142,12 @@ jobs:
           fi
           python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
       - name: Verify imports come from installed wheel and run API tests
+        env:
+          WORKSPACE: ${{ github.workspace }}
         run: |
           cd "$RUNNER_TEMP"
           python - <<'PY'
+          import os
           import sys
           import sysconfig
           from pathlib import Path
@@ -152,13 +159,14 @@ jobs:
               Path(sysconfig.get_path("purelib")).resolve(),
               Path(sysconfig.get_path("platlib")).resolve(),
           ]
+          workspace = Path(os.environ["WORKSPACE"]).resolve()
           for module in (abi3t_demo, _native):
               module_path = Path(module.__file__).resolve()
               if not any(module_path.is_relative_to(path) for path in install_paths):
                   raise SystemExit(
                       f"{module.__name__} was not imported from the active environment: {module_path}"
                   )
-              if module_path.is_relative_to(Path("$GITHUB_WORKSPACE").resolve()):
+              if module_path.is_relative_to(workspace):
                   raise SystemExit(f"{module.__name__} was imported from the repository")
               print(f"{module.__name__}: {module_path}")
 
