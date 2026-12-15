@@ -419,24 +419,78 @@ pass the host-platform check.
 
 ### CI cross-interpreter verification
 
-The `CI` workflow verifies the built binary rather than rebuilding the
-extension separately for each interpreter:
+The repository's [`CI` workflow](../.github/workflows/ci.yml) deliberately
+builds the extension **once** and reuses that exact wheel in both interpreter
+jobs. This avoids a misleading test in which each interpreter receives a
+different binary.
 
-1. `build-wheel` runs on free-threaded CPython 3.15t, builds exactly one
-   wheel, and runs `scripts/verify_wheel.py`.
-2. The job calculates a SHA-256 checksum and uploads the wheel and checksum
-   as the `abi3t-wheel` artifact.
-3. The GIL-enabled CPython 3.15 and free-threaded CPython 3.15t jobs download
-   that same artifact and verify its checksum before installation.
-4. Each job installs only the downloaded wheel in an isolated environment
-   and runs `tests/test_api.py` from outside the repository checkout.
-5. The free-threaded job checks `sys._is_gil_enabled()` before and after
-   importing the extension. It fails if the GIL is already enabled, the
-   runtime check is unavailable, or importing the extension enables the GIL.
+#### 1. Build one wheel on free-threaded CPython 3.15t
 
-This checks that the same `abi3.abi3t` binary installs and passes the API
-tests on both interpreter variants. The workflow artifact remains available
-for inspection after the run.
+The `build-wheel` job uses `actions/setup-python` to select `3.15t`. Before
+building, it checks that the interpreter is CPython 3.15 or newer and that
+`sysconfig.get_config_var("Py_GIL_DISABLED")` is `1`. It then installs the
+`build` frontend, runs `python -m build --wheel`, requires exactly one wheel
+in `dist/`, and executes `scripts/verify_wheel.py`.
+
+This validates that the artifact was produced in the intended free-threaded
+build environment and that its filename, platform and internal `WHEEL`
+metadata advertise the expected `cp315-abi3.abi3t` compatibility.
+
+#### 2. Record and publish the artifact checksum
+
+After verification, CI creates a SHA-256 manifest:
+
+```bash
+sha256sum dist/*.whl > dist/abi3t-wheel.sha256
+```
+
+The workflow uploads both the wheel and `abi3t-wheel.sha256` as one Actions
+artifact named `abi3t-wheel`. The checksum binds the later test jobs to the
+exact bytes produced by the build job; it is not merely a check that a wheel
+with the same filename exists.
+
+#### 3. Download and install that same wheel twice
+
+Two independent jobs depend on `build-wheel`:
+
+- `test-cpython-315` selects regular, GIL-enabled CPython 3.15.
+- `test-cpython-315t` selects free-threaded CPython 3.15t.
+
+Each downloads the `abi3t-wheel` artifact, creates a clean virtual
+environment, installs pytest, and runs `sha256sum --check` against the
+downloaded manifest. Each job requires exactly one downloaded wheel and
+installs it with `pip install --only-binary=:all: --no-deps`. Thus pip cannot
+silently build a replacement from source or resolve project dependencies
+instead of testing the uploaded binary.
+
+Both jobs run from the runner's temporary directory, not the repository
+checkout. Before running `tests/test_api.py`, they import both
+`abi3t_demo` and `abi3t_demo._native` and verify that their module paths are
+inside the active environment's `purelib` or `platlib`, outside the checkout,
+and that Python is actually running inside the virtual environment. This
+guards against accidentally testing source files from the checkout.
+
+#### 4. Prove that importing the extension does not enable the GIL
+
+The free-threaded job obtains `sys._is_gil_enabled` and fails if that runtime
+check is unavailable. It then checks the GIL state:
+
+1. **Before import:** the GIL must already be disabled.
+2. **After importing `abi3t_demo` and `abi3t_demo._native`:** the GIL must
+   still be disabled.
+
+If importing the extension enables the GIL, the job exits with an error.
+Only after these checks does it run the API test suite. This is a runtime
+regression check for the module's `Py_MOD_GIL_NOT_USED` declaration and
+implementation; it complements, but does not replace, code review for
+thread-safety.
+
+The result is a meaningful cross-interpreter test: both jobs verify the same
+SHA-256-identified wheel, install it without rebuilding, check that imports
+come from the installed artifact, and run the same API tests. The free-threaded
+job additionally proves that importing the extension leaves the GIL disabled.
+The uploaded `abi3t-wheel` artifact remains available on the Actions run for
+inspection.
 
 ## Further reading
 
