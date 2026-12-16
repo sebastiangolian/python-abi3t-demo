@@ -123,3 +123,24 @@ jobs:
         env:
           ABI3T_FREE_THREADED_PYTHON: ${{ steps.test-python.outputs.python-path }}
         run: python scripts/validate.py --test-wheel dist/*.whl --interpreter free-threaded
+
+  build-docs:
+    name: Build and validate GitHub Pages documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Jekyll site using the GitHub Pages builder
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - name: Verify generated documentation entry point
+        run: |
+          test -s _site/index.html
+          grep -q "A practical guide to CPython" _site/index.html
