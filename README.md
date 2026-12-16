@@ -7,6 +7,26 @@ A small, self-contained example of a native C extension targeting CPython's `abi
 - **[Read the published abi3t guide](https://sebastiangolian.github.io/python-abi3t-demo/)** — explanation, build walkthrough, CI verification, and troubleshooting.
 - [Browse the documentation source](docs/index.md) in this repository.
 
+
+## Complete local validation
+
+The canonical end-to-end validation entry point is kept in sync with this README
+and the [published guide](https://sebastiangolian.github.io/python-abi3t-demo/).
+It checks Python sources, builds and inspects one wheel, then installs that same
+wheel into isolated CPython 3.15 and 3.15t environments and runs the API tests.
+
+<!-- abi3t-validation-command:start -->
+```bash
+python scripts/validate.py
+```
+<!-- abi3t-validation-command:end -->
+
+The documentation command is checked automatically by
+`scripts/check_validation_docs.py`; that check also guards the validator's
+build, wheel-verification, binary-only installation, and cross-interpreter test
+steps. The detailed commands below are useful for understanding individual
+stages, while the command above is the recommended complete local check.
+
 ## Build requirements
 
 - **Build interpreter:** free-threaded CPython 3.15 or newer (the `python3.15t` executable for the baseline build).
