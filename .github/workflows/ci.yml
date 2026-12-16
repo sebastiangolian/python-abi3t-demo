@@ -9,32 +9,117 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: End-to-end abi3t validation
+  build-wheel:
+    name: Build and verify one abi3t wheel
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up free-threaded CPython 3.15t for the wheel build
-        id: free-threaded
+      - name: Set up free-threaded CPython 3.15t
+        id: build-python
         uses: actions/setup-python@v5
         with:
           python-version: '3.15t'
 
-      - name: Set up GIL-enabled CPython 3.15 for cross-interpreter testing
-        id: gil-enabled
+      - name: Check documentation and validation-command consistency
+        run: python scripts/check_validation_docs.py
+
+      - name: Compile Python sources
+        run: python -m compileall -q abi3t_demo scripts tests
+
+      - name: Build exactly one wheel and verify cp315-abi3.abi3t tags
+        env:
+          ABI3T_BUILD_PYTHON: ${{ steps.build-python.outputs.python-path }}
+        run: python scripts/validate.py --build-only
+
+      - name: Require one wheel and its SHA-256 manifest
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 ]]; then
+            echo "Expected exactly one wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          test -s dist/abi3t-wheel.sha256
+          sha256sum --check dist/abi3t-wheel.sha256
+
+      - name: Upload the single verified wheel and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: |
+            dist/*.whl
+            dist/abi3t-wheel.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  test-cpython-315:
+    name: Test same wheel on CPython 3.15 (GIL-enabled)
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up GIL-enabled CPython 3.15
+        id: test-python
         uses: actions/setup-python@v5
         with:
           python-version: '3.15'
 
-      - name: Check documentation and validation-command consistency
-        run: python scripts/check_validation_docs.py
+      - name: Download the wheel built by build-wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: dist
 
-      - name: Run the complete validation using one wheel
+      - name: Verify artifact checksum and uniqueness
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 ]]; then
+            echo "Expected exactly one downloaded wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          sha256sum --check dist/abi3t-wheel.sha256
+
+      - name: Install downloaded wheel and run API tests (no rebuild)
         env:
-          ABI3T_BUILD_PYTHON: ${{ steps.free-threaded.outputs.python-path }}
-          ABI3T_GIL_PYTHON: ${{ steps.gil-enabled.outputs.python-path }}
-          ABI3T_FREE_THREADED_PYTHON: ${{ steps.free-threaded.outputs.python-path }}
-        run: python scripts/validate.py
+          ABI3T_GIL_PYTHON: ${{ steps.test-python.outputs.python-path }}
+        run: python scripts/validate.py --test-wheel dist/*.whl --interpreter gil
+
+  test-cpython-315t:
+    name: Test same wheel on CPython 3.15t (free-threaded)
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up free-threaded CPython 3.15t
+        id: test-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.15t'
+
+      - name: Download the wheel built by build-wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: abi3t-wheel
+          path: dist
+
+      - name: Verify artifact checksum and uniqueness
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 ]]; then
+            echo "Expected exactly one downloaded wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          sha256sum --check dist/abi3t-wheel.sha256
+
+      - name: Install downloaded wheel and run API tests (no rebuild)
+        env:
+          ABI3T_FREE_THREADED_PYTHON: ${{ steps.test-python.outputs.python-path }}
+        run: python scripts/validate.py --test-wheel dist/*.whl --interpreter free-threaded
