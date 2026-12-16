@@ -12,7 +12,7 @@ REQUIRED_VALIDATOR_STEPS = (
     '"--only-binary=:all:"',
     '"tests/test_api.py"',
 )
-REQUIRED_CI_JOBS = ("build-wheel:", "test-cpython-315:", "test-cpython-315t:")
+REQUIRED_CI_MARKERS = ("  validate:", "scripts/check_validation_docs.py", "scripts/validate.py")
 
 
 def documented_command(content: str) -> str | None:
@@ -38,9 +38,9 @@ def main() -> None:
             failures.append(f"scripts/validate.py: missing required validation step {fragment}")
 
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    for job in REQUIRED_CI_JOBS:
-        if job not in workflow:
-            failures.append(f".github/workflows/ci.yml: documented CI job is missing: {job}")
+    for marker in REQUIRED_CI_MARKERS:
+        if marker not in workflow:
+            failures.append(f".github/workflows/ci.yml: missing validation entry-point marker: {marker}")
 
     if failures:
         raise SystemExit("\n".join(failures))
