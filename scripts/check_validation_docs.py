@@ -12,7 +12,21 @@ REQUIRED_VALIDATOR_STEPS = (
     '"--only-binary=:all:"',
     '"tests/test_api.py"',
 )
-REQUIRED_CI_MARKERS = ("  validate:", "scripts/check_validation_docs.py", "scripts/validate.py")
+REQUIRED_CI_MARKERS = (
+    "  build-wheel:",
+    "  test-cpython-315:",
+    "  test-cpython-315t:",
+    "  build-docs:",
+    "scripts/check_validation_docs.py",
+    "scripts/validate.py",
+)
+REQUIRED_COMPATIBILITY_MARKERS = (
+    "cp315-abi3.abi3t",
+    "build-wheel",
+    "test-cpython-315",
+    "test-cpython-315t",
+    "build-docs",
+)
 
 
 def documented_command(content: str) -> str | None:
@@ -40,7 +54,13 @@ def main() -> None:
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     for marker in REQUIRED_CI_MARKERS:
         if marker not in workflow:
-            failures.append(f".github/workflows/ci.yml: missing validation entry-point marker: {marker}")
+            failures.append(f".github/workflows/ci.yml: missing required CI job or entry-point marker: {marker}")
+
+    for path in DOCS:
+        content = path.read_text(encoding="utf-8")
+        for marker in REQUIRED_COMPATIBILITY_MARKERS:
+            if marker not in content:
+                failures.append(f"{path.relative_to(ROOT)}: missing documented compatibility marker: {marker}")
 
     if failures:
         raise SystemExit("\n".join(failures))
