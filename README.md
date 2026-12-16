@@ -82,6 +82,24 @@ python -m pytest -q "$OLDPWD/tests/test_api.py"
 
 ### CI: verify the same wheel on both CPython variants
 
+The expected wheel tag is **`cp315-abi3.abi3t`** (followed by the
+platform-specific tag). The `CI` workflow has four required jobs:
+
+- `build-wheel` — builds exactly one wheel on free-threaded CPython 3.15t,
+  verifies its filename and internal metadata, and publishes the wheel with
+  its SHA-256 manifest as `abi3t-wheel`.
+- `test-cpython-315` — installs that downloaded artifact on GIL-enabled
+  CPython 3.15 and runs the API tests.
+- `test-cpython-315t` — installs the same artifact on free-threaded CPython
+  3.15t, checks that import leaves the GIL disabled, and runs the API tests.
+- `build-docs` — builds the GitHub Pages site with Jekyll and verifies the
+  generated `_site/index.html`.
+
+The `test-cpython-315` and `test-cpython-315t` jobs depend on
+`build-wheel`, download its `abi3t-wheel` artifact, and verify its SHA-256
+checksum. Neither job rebuilds the extension. A failure in any of these jobs,
+including the documentation build, fails the CI workflow.
+
 The `CI` workflow verifies the built binary rather than rebuilding the extension separately for each interpreter:
 
 1. `build-wheel` runs on free-threaded CPython 3.15t, builds exactly one wheel, and runs `scripts/verify_wheel.py` to validate its filename, platform tag, and internal `WHEEL` metadata.
