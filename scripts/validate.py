@@ -57,7 +57,7 @@ def build_wheel() -> Path:
     wheel = wheels[0]
     run([BUILD_PYTHON, "scripts/verify_wheel.py"])
     checksum = hashlib.sha256(wheel.read_bytes()).hexdigest()
-    (DIST / "abi3t-wheel.sha256").write_text(f"{checksum}  {wheel.name}\n", encoding="utf-8")
+    (DIST / "abi3t-wheel.sha256").write_text(f"{checksum}  dist/{wheel.name}\n", encoding="utf-8")
     print(f"Built one verified wheel: {wheel.name}; SHA-256: {checksum}", flush=True)
     return wheel
 
