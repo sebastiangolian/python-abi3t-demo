@@ -2,49 +2,49 @@ name: CI
 
 on:
   push:
-    branches: [main, 'fix/**']
+    branches: [main, 'fix/**', 'ci/**']
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build-wheel:
-    name: Build abi3t wheel
+    name: Build and verify one abi3t wheel
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: Set up free-threaded CPython 3.15t
+        id: build-python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.15t'
-      - name: Verify free-threaded build interpreter
-        run: |
-          python - <<'PY'
-          import sys
-          import sysconfig
 
-          if sys.version_info < (3, 15):
-              raise SystemExit(f"CPython 3.15+ is required, got {sys.version}")
-          if sysconfig.get_config_var("Py_GIL_DISABLED") != 1:
-              raise SystemExit("Wheel must be built with free-threaded CPython (Py_GIL_DISABLED=1)")
-          print(f"Building with free-threaded {sys.version}")
-          PY
-      - name: Install build frontend
-        run: python -m pip install --upgrade pip build
-      - name: Build abi3t wheel in an isolated environment
-        run: python -m build --wheel
-      - name: Require exactly one wheel
+      - name: Check documentation and validation-command consistency
+        run: python scripts/check_validation_docs.py
+
+      - name: Compile Python sources
+        run: python -m compileall -q abi3t_demo scripts tests
+
+      - name: Build exactly one wheel and verify cp315-abi3.abi3t tags
+        env:
+          ABI3T_BUILD_PYTHON: ${{ steps.build-python.outputs.python-path }}
+        run: python scripts/validate.py --build-only
+
+      - name: Require one wheel and its SHA-256 manifest
         run: |
           shopt -s nullglob
           wheels=(dist/*.whl)
           if [[ ${#wheels[@]} -ne 1 ]]; then
-            echo "Expected exactly one wheel in dist/, found ${#wheels[@]}"
-            printf '%s\n' "${wheels[@]}"
+            echo "Expected exactly one wheel, found ${#wheels[@]}"
             exit 1
           fi
-          echo "Built wheel: ${wheels[0]}"
-      - name: Verify wheel filename, platform and WHEEL metadata
-        run: python scripts/verify_wheel.py
-      - name: Record built wheel SHA-256
-        run: sha256sum dist/*.whl > dist/abi3t-wheel.sha256
-      - name: Upload abi3t wheel and checksum
+          test -s dist/abi3t-wheel.sha256
+          sha256sum --check dist/abi3t-wheel.sha256
+
+      - name: Upload the single verified wheel and checksum
         uses: actions/upload-artifact@v4
         with:
           name: abi3t-wheel
@@ -52,148 +52,95 @@ jobs:
             dist/*.whl
             dist/abi3t-wheel.sha256
           if-no-files-found: error
+          retention-days: 7
 
   test-cpython-315:
-    name: Test wheel on CPython 3.15 (GIL-enabled)
+    name: Test same wheel on CPython 3.15 (GIL-enabled)
     needs: build-wheel
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: Set up GIL-enabled CPython 3.15
+        id: test-python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.15'
-      - name: Download built abi3t wheel
+
+      - name: Download the wheel built by build-wheel
         uses: actions/download-artifact@v4
         with:
           name: abi3t-wheel
           path: dist
-      - name: Create clean test environment
-        run: |
-          python -m venv "$RUNNER_TEMP/abi3t-test-venv"
-          echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
-      - name: Install test dependencies
-        run: python -m pip install --upgrade pip pytest
-      - name: Verify downloaded wheel SHA-256
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          sha256sum --check dist/abi3t-wheel.sha256
-      - name: Install only the downloaded wheel
+
+      - name: Verify artifact checksum and uniqueness
         run: |
           shopt -s nullglob
-          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          wheels=(dist/*.whl)
           if [[ ${#wheels[@]} -ne 1 ]]; then
             echo "Expected exactly one downloaded wheel, found ${#wheels[@]}"
             exit 1
           fi
-          python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
-      - name: Verify imports come from installed wheel and run API tests
+          sha256sum --check dist/abi3t-wheel.sha256
+
+      - name: Install downloaded wheel and run API tests (no rebuild)
         env:
-          WORKSPACE: ${{ github.workspace }}
-        run: |
-          cd "$RUNNER_TEMP"
-          python - <<'PY'
-          import os
-          import sys
-          import sysconfig
-          from pathlib import Path
-
-          import abi3t_demo
-          from abi3t_demo import _native
-
-          install_paths = [
-              Path(sysconfig.get_path("purelib")).resolve(),
-              Path(sysconfig.get_path("platlib")).resolve(),
-          ]
-          workspace = Path(os.environ["WORKSPACE"]).resolve()
-          for module in (abi3t_demo, _native):
-              module_path = Path(module.__file__).resolve()
-              if not any(module_path.is_relative_to(path) for path in install_paths):
-                  raise SystemExit(
-                      f"{module.__name__} was not imported from the active environment: {module_path}"
-                  )
-              if module_path.is_relative_to(workspace):
-                  raise SystemExit(f"{module.__name__} was imported from the repository")
-              print(f"{module.__name__}: {module_path}")
-
-          if sys.prefix == sys.base_prefix:
-              raise SystemExit("Tests are not running inside the isolated virtual environment")
-          PY
-          python -m pytest -q "$GITHUB_WORKSPACE/tests/test_api.py"
+          ABI3T_GIL_PYTHON: ${{ steps.test-python.outputs.python-path }}
+        run: python scripts/validate.py --test-wheel dist/*.whl --interpreter gil
 
   test-cpython-315t:
-    name: Test wheel on CPython 3.15t (free-threaded)
+    name: Test same wheel on CPython 3.15t (free-threaded)
     needs: build-wheel
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: Set up free-threaded CPython 3.15t
+        id: test-python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.15t'
-      - name: Download built abi3t wheel
+
+      - name: Download the wheel built by build-wheel
         uses: actions/download-artifact@v4
         with:
           name: abi3t-wheel
           path: dist
-      - name: Create clean test environment
-        run: |
-          python -m venv "$RUNNER_TEMP/abi3t-test-venv"
-          echo "$RUNNER_TEMP/abi3t-test-venv/bin" >> "$GITHUB_PATH"
-      - name: Install test dependencies
-        run: python -m pip install --upgrade pip pytest
-      - name: Verify downloaded wheel SHA-256
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          sha256sum --check dist/abi3t-wheel.sha256
-      - name: Install only the downloaded wheel
+
+      - name: Verify artifact checksum and uniqueness
         run: |
           shopt -s nullglob
-          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          wheels=(dist/*.whl)
           if [[ ${#wheels[@]} -ne 1 ]]; then
             echo "Expected exactly one downloaded wheel, found ${#wheels[@]}"
             exit 1
           fi
-          python -m pip install --only-binary=:all: --no-deps "${wheels[0]}"
-      - name: Verify imports preserve disabled GIL and run API tests
+          sha256sum --check dist/abi3t-wheel.sha256
+
+      - name: Install downloaded wheel and run API tests (no rebuild)
         env:
-          WORKSPACE: ${{ github.workspace }}
+          ABI3T_FREE_THREADED_PYTHON: ${{ steps.test-python.outputs.python-path }}
+        run: python scripts/validate.py --test-wheel dist/*.whl --interpreter free-threaded
+
+  build-docs:
+    name: Build and validate GitHub Pages documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Jekyll site using the GitHub Pages builder
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - name: Verify generated documentation entry point
         run: |
-          cd "$RUNNER_TEMP"
-          python - <<'PY'
-          import os
-          import sys
-          import sysconfig
-          from pathlib import Path
-
-          is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
-          if is_gil_enabled is None:
-              raise SystemExit("CPython 3.15t must expose sys._is_gil_enabled()")
-          if is_gil_enabled():
-              raise SystemExit("GIL must be disabled before importing abi3t_demo")
-          print("GIL is disabled before importing abi3t_demo")
-
-          import abi3t_demo
-          from abi3t_demo import _native
-
-          if is_gil_enabled():
-              raise SystemExit("Importing abi3t_demo/_native enabled the GIL")
-          print("GIL remains disabled after importing abi3t_demo/_native")
-
-          install_paths = [
-              Path(sysconfig.get_path("purelib")).resolve(),
-              Path(sysconfig.get_path("platlib")).resolve(),
-          ]
-          workspace = Path(os.environ["WORKSPACE"]).resolve()
-          for module in (abi3t_demo, _native):
-              module_path = Path(module.__file__).resolve()
-              if not any(module_path.is_relative_to(path) for path in install_paths):
-                  raise SystemExit(
-                      f"{module.__name__} was not imported from the active environment: {module_path}"
-                  )
-              if module_path.is_relative_to(workspace):
-                  raise SystemExit(f"{module.__name__} was imported from the repository")
-              print(f"{module.__name__}: {module_path}")
-
-          if sys.prefix == sys.base_prefix:
-              raise SystemExit("Tests are not running inside the isolated virtual environment")
-          PY
-          python -m pytest -q "$GITHUB_WORKSPACE/tests/test_api.py"
+          test -s _site/index.html
+          grep -q "A practical guide to CPython" _site/index.html

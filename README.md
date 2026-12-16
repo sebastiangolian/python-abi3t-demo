@@ -7,6 +7,26 @@ A small, self-contained example of a native C extension targeting CPython's `abi
 - **[Read the published abi3t guide](https://sebastiangolian.github.io/python-abi3t-demo/)** — explanation, build walkthrough, CI verification, and troubleshooting.
 - [Browse the documentation source](docs/index.md) in this repository.
 
+
+## Complete local validation
+
+The canonical end-to-end validation entry point is kept in sync with this README
+and the [published guide](https://sebastiangolian.github.io/python-abi3t-demo/).
+It checks Python sources, builds and inspects one wheel, then installs that same
+wheel into isolated CPython 3.15 and 3.15t environments and runs the API tests.
+
+<!-- abi3t-validation-command:start -->
+```bash
+python scripts/validate.py
+```
+<!-- abi3t-validation-command:end -->
+
+The documentation command is checked automatically by
+`scripts/check_validation_docs.py`; that check also guards the validator's
+build, wheel-verification, binary-only installation, and cross-interpreter test
+steps. The detailed commands below are useful for understanding individual
+stages, while the command above is the recommended complete local check.
+
 ## Build requirements
 
 - **Build interpreter:** free-threaded CPython 3.15 or newer (the `python3.15t` executable for the baseline build).
@@ -61,6 +81,24 @@ python -m pytest -q "$OLDPWD/tests/test_api.py"
 ```
 
 ### CI: verify the same wheel on both CPython variants
+
+The expected wheel tag is **`cp315-abi3.abi3t`** (followed by the
+platform-specific tag). The `CI` workflow has four required jobs:
+
+- `build-wheel` — builds exactly one wheel on free-threaded CPython 3.15t,
+  verifies its filename and internal metadata, and publishes the wheel with
+  its SHA-256 manifest as `abi3t-wheel`.
+- `test-cpython-315` — installs that downloaded artifact on GIL-enabled
+  CPython 3.15 and runs the API tests.
+- `test-cpython-315t` — installs the same artifact on free-threaded CPython
+  3.15t, checks that import leaves the GIL disabled, and runs the API tests.
+- `build-docs` — builds the GitHub Pages site with Jekyll and verifies the
+  generated `_site/index.html`.
+
+The `test-cpython-315` and `test-cpython-315t` jobs depend on
+`build-wheel`, download its `abi3t-wheel` artifact, and verify its SHA-256
+checksum. Neither job rebuilds the extension. A failure in any of these jobs,
+including the documentation build, fails the CI workflow.
 
 The `CI` workflow verifies the built binary rather than rebuilding the extension separately for each interpreter:
 

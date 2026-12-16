@@ -15,6 +15,27 @@ GitHub Pages. The code and build configuration in this repository are the source
 of truth; links below point to those files so you can compare the explanation with
 the implementation.
 
+
+## One-command end-to-end validation
+
+From the repository root, with CPython 3.15 and free-threaded CPython 3.15t
+available (or configured through the `ABI3T_BUILD_PYTHON`,
+`ABI3T_GIL_PYTHON`, and `ABI3T_FREE_THREADED_PYTHON` environment variables),
+run the same complete validation used by the local workflow:
+
+<!-- abi3t-validation-command:start -->
+```bash
+python scripts/validate.py
+```
+<!-- abi3t-validation-command:end -->
+
+This entry point compiles the Python sources, builds exactly one wheel with
+CPython 3.15t, runs the wheel-tag verifier, and installs that exact wheel into
+separate CPython 3.15 and 3.15t virtual environments. Both environments run
+the API tests; the free-threaded run also verifies that importing the module
+does not enable the GIL. The command is checked against this page and the
+README by `scripts/check_validation_docs.py`.
+
 ## API and ABI: two different contracts
 
 An **API** (Application Programming Interface) describes how source code uses a
@@ -423,6 +444,26 @@ The repository's [`CI` workflow](https://github.com/sebastiangolian/python-abi3t
 builds the extension **once** and reuses that exact wheel in both interpreter
 jobs. This avoids a misleading test in which each interpreter receives a
 different binary.
+
+The expected wheel tag is **`cp315-abi3.abi3t`**, followed by the
+platform-specific tag (for example,
+`python_abi3t_demo-0.1.0-cp315-abi3.abi3t-<platform>.whl`). The CI workflow
+contains these four jobs, and all are required for a successful workflow:
+
+- `build-wheel` — builds and verifies the single wheel on free-threaded
+  CPython 3.15t, then uploads it with its SHA-256 manifest as `abi3t-wheel`.
+- `test-cpython-315` — tests that exact downloaded wheel on GIL-enabled
+  CPython 3.15.
+- `test-cpython-315t` — tests the same downloaded wheel on free-threaded
+  CPython 3.15t and verifies that importing the extension does not enable
+  the GIL.
+- `build-docs` — builds the Pages site with Jekyll and checks the generated
+  `_site/index.html`.
+
+The two interpreter-test jobs depend on `build-wheel`; they verify the
+artifact checksum and install with `--only-binary=:all: --no-deps`, so they
+cannot silently rebuild the extension. A failure in either interpreter test
+or in `build-docs` fails the CI workflow.
 
 #### 1. Build one wheel on free-threaded CPython 3.15t
 
