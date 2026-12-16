@@ -15,6 +15,27 @@ GitHub Pages. The code and build configuration in this repository are the source
 of truth; links below point to those files so you can compare the explanation with
 the implementation.
 
+
+## One-command end-to-end validation
+
+From the repository root, with CPython 3.15 and free-threaded CPython 3.15t
+available (or configured through the `ABI3T_BUILD_PYTHON`,
+`ABI3T_GIL_PYTHON`, and `ABI3T_FREE_THREADED_PYTHON` environment variables),
+run the same complete validation used by the local workflow:
+
+<!-- abi3t-validation-command:start -->
+```bash
+python scripts/validate.py
+```
+<!-- abi3t-validation-command:end -->
+
+This entry point compiles the Python sources, builds exactly one wheel with
+CPython 3.15t, runs the wheel-tag verifier, and installs that exact wheel into
+separate CPython 3.15 and 3.15t virtual environments. Both environments run
+the API tests; the free-threaded run also verifies that importing the module
+does not enable the GIL. The command is checked against this page and the
+README by `scripts/check_validation_docs.py`.
+
 ## API and ABI: two different contracts
 
 An **API** (Application Programming Interface) describes how source code uses a
