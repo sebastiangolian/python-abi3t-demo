@@ -445,6 +445,26 @@ builds the extension **once** and reuses that exact wheel in both interpreter
 jobs. This avoids a misleading test in which each interpreter receives a
 different binary.
 
+The expected wheel tag is **`cp315-abi3.abi3t`**, followed by the
+platform-specific tag (for example,
+`python_abi3t_demo-0.1.0-cp315-abi3.abi3t-<platform>.whl`). The CI workflow
+contains these four jobs, and all are required for a successful workflow:
+
+- `build-wheel` — builds and verifies the single wheel on free-threaded
+  CPython 3.15t, then uploads it with its SHA-256 manifest as `abi3t-wheel`.
+- `test-cpython-315` — tests that exact downloaded wheel on GIL-enabled
+  CPython 3.15.
+- `test-cpython-315t` — tests the same downloaded wheel on free-threaded
+  CPython 3.15t and verifies that importing the extension does not enable
+  the GIL.
+- `build-docs` — builds the Pages site with Jekyll and checks the generated
+  `_site/index.html`.
+
+The two interpreter-test jobs depend on `build-wheel`; they verify the
+artifact checksum and install with `--only-binary=:all: --no-deps`, so they
+cannot silently rebuild the extension. A failure in either interpreter test
+or in `build-docs` fails the CI workflow.
+
 #### 1. Build one wheel on free-threaded CPython 3.15t
 
 The `build-wheel` job uses `actions/setup-python` to select `3.15t`. Before
